@@ -82,6 +82,44 @@ spec:
                   credential:
                     description: Credential is the credential to be injected.
                     properties:
+                      tokenExchange:
+                        description: TokenExchange replaces the incoming Authorization
+                          bearer token with a backend access token.
+                        properties:
+                          audience:
+                            description: Audience identifies the target service, for
+                              example inventory-service.
+                            minLength: 1
+                            type: string
+                          clientRef:
+                            description: ClientRef names a tokenExchangeClients entry
+                              on the Gateway's effective EnvoyProxy.
+                            properties:
+                              name:
+                                description: Name identifies the client registration.
+                                maxLength: 253
+                                minLength: 1
+                                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          scopes:
+                            description: Scopes lists the permissions requested for
+                              this service, for example inventory:read.
+                            items:
+                              description: TokenExchangeScope is one case-sensitive
+                                OAuth scope token (RFC 6749 section 3.3).
+                              pattern: ^[!#-\[\]-~]+$
+                              type: string
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
+                        required:
+                        - audience
+                        - clientRef
+                        - scopes
+                        type: object
                       valueRef:
                         description: |-
                           ValueRef is a reference to the secret containing the credentials to be injected.
@@ -129,9 +167,10 @@ spec:
                         required:
                         - name
                         type: object
-                    required:
-                    - valueRef
                     type: object
+                    x-kubernetes-validations:
+                    - message: exactly one of valueRef or tokenExchange is required
+                      rule: has(self.valueRef) != has(self.tokenExchange)
                   header:
                     description: |-
                       Header is the name of the header where the credentials are injected.
@@ -145,6 +184,12 @@ spec:
                 required:
                 - credential
                 type: object
+                x-kubernetes-validations:
+                - message: tokenExchange requires overwrite=true and the Authorization
+                    header
+                  rule: '!has(self.credential.tokenExchange) || (has(self.overwrite)
+                    && self.overwrite && (!has(self.header) || self.header.lowerAscii()
+                    == ''authorization''))'
               directResponse:
                 description: |-
                   DirectResponse returns a fixed response for matching requests.

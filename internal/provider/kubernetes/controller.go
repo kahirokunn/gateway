@@ -3420,6 +3420,15 @@ func (r *gatewayAPIReconciler) processEnvoyProxy(ctx context.Context, ep, gatewa
 
 	r.log.Info("processing EnvoyProxy", "namespace", ep.Namespace, "name", ep.Name)
 
+	for i := range ep.Spec.TokenExchangeClients {
+		client := &ep.Spec.TokenExchangeClients[i]
+		if ref := client.ClientAuthentication.SecretRef; ref != nil {
+			if err := r.processSecretRef(ctx, resourceMap, resourceTree, resource.KindEnvoyProxy, ep.Namespace, ep.Name, gwapiv1.SecretObjectReference{Name: ref.Name}); err != nil {
+				// Translate the missing credential into an invalid route and withdraw its binding.
+				r.log.Error(err, "failed to resolve token exchange Secret", "client", client.Name)
+			}
+		}
+	}
 	if err := r.processEnvoyProxyTelemetryBackendRefs(ctx, ep, resourceMap, resourceTree); err != nil {
 		return err
 	}

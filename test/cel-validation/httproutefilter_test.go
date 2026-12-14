@@ -30,12 +30,38 @@ func TestHTTPRouteFilter(t *testing.T) {
 		Spec: egv1a1.HTTPRouteFilterSpec{},
 	}
 
+	exchange := func(h *egv1a1.HTTPRouteFilter) {
+		h.Spec.CredentialInjection = &egv1a1.HTTPCredentialInjectionFilter{Overwrite: new(true), Credential: egv1a1.InjectedCredential{
+			TokenExchange: &egv1a1.TokenExchange{ClientRef: egv1a1.TokenExchangeClientReference{Name: "order"}, Audience: "inventory", Scopes: []egv1a1.TokenExchangeScope{"inventory:read"}},
+		}}
+	}
 	cases := []struct {
 		desc         string
 		mutate       func(httproutefilter *egv1a1.HTTPRouteFilter)
 		mutateStatus func(httproutefilter *egv1a1.HTTPRouteFilter)
 		wantErrors   []string
 	}{
+		{
+			desc: "token exchange", mutate: exchange,
+		},
+		{
+			desc: "token exchange without overwrite", mutate: func(h *egv1a1.HTTPRouteFilter) {
+				exchange(h)
+				h.Spec.CredentialInjection.Overwrite = new(false)
+			}, wantErrors: []string{"tokenExchange requires overwrite=true"},
+		},
+		{
+			desc: "two credential sources", mutate: func(h *egv1a1.HTTPRouteFilter) {
+				exchange(h)
+				h.Spec.CredentialInjection.Credential.ValueRef = &gwapiv1.SecretObjectReference{Name: "static"}
+			}, wantErrors: []string{"exactly one of valueRef or tokenExchange is required"},
+		},
+		{
+			desc: "scope contains multiple tokens", mutate: func(h *egv1a1.HTTPRouteFilter) {
+				exchange(h)
+				h.Spec.CredentialInjection.Credential.TokenExchange.Scopes = []egv1a1.TokenExchangeScope{"read reserve"}
+			}, wantErrors: []string{"should match"},
+		},
 		{
 			desc: "Valid RegexHTTPPathModifier",
 			mutate: func(httproutefilter *egv1a1.HTTPRouteFilter) {

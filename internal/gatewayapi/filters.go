@@ -50,6 +50,7 @@ type HTTPFiltersContext struct {
 type HTTPFilterIR struct {
 	DirectResponse      *ir.CustomResponse
 	RedirectResponse    *ir.Redirect
+	TokenExchangeID     string
 	CredentialInjection *ir.CredentialInjection
 	GRPCJSONTranscoder  *ir.GRPCJSONTranscoder
 
@@ -245,6 +246,11 @@ func (t *Translator) ProcessHTTPFilters(
 		}
 	}
 
+	if errs.Empty() {
+		if err := httpFiltersContext.exchangeConflict(nil); err != nil {
+			errs.Add(t.processInvalidHTTPFilter("tokenExchange", httpFiltersContext, err))
+		}
+	}
 	return httpFiltersContext, errs.GetAllErrors()
 }
 
@@ -328,6 +334,11 @@ func (t *Translator) ProcessGRPCFilters(
 		}
 	}
 
+	if errs.Empty() {
+		if err := httpFiltersContext.exchangeConflict(nil); err != nil {
+			errs.Add(t.processInvalidHTTPFilter("tokenExchange", httpFiltersContext, err))
+		}
+	}
 	return httpFiltersContext, errs.GetAllErrors()
 }
 
@@ -906,6 +917,45 @@ func (t *Translator) processResponseHeaderModifierFilter(
 	return nil
 }
 
+func (t *Translator) processCredentialInjection(hrf *egv1a1.HTTPRouteFilter, filters *HTTPFiltersContext, resources *resource.Resources, xdsIR resource.XdsIRMap) error {
+	injection := hrf.Spec.CredentialInjection
+	credential := injection.Credential
+	if (credential.TokenExchange == nil) == (credential.ValueRef == nil) {
+		return errors.New("expected exactly one of tokenExchange and valueRef")
+	}
+	if filters.TokenExchangeID != "" || (credential.TokenExchange != nil && filters.CredentialInjection != nil) {
+		return errors.New("tokenExchange cannot be combined with another credential injection at the same level")
+	}
+	if credential.TokenExchange != nil {
+		id, err := t.bindTokenExchange(hrf, filters.ParentRef, resources, xdsIR)
+		if err != nil {
+			return err
+		}
+		filters.TokenExchangeID = id
+		return nil
+	}
+
+	secret, err := t.validateSecretRef(true, crossNamespaceFrom{
+		group:     egv1a1.GroupName,
+		kind:      resource.KindHTTPRouteFilter,
+		namespace: hrf.Namespace,
+	}, *credential.ValueRef, resources)
+	if err != nil {
+		return err
+	}
+	value := secret.Data[egv1a1.InjectedCredentialKey]
+	if len(value) == 0 {
+		return fmt.Errorf("credential key %s not found in secret %s/%s", egv1a1.InjectedCredentialKey, secret.Namespace, secret.Name)
+	}
+	filters.CredentialInjection = &ir.CredentialInjection{
+		Name:       irConfigName(hrf),
+		Header:     injection.Header,
+		Overwrite:  injection.Overwrite,
+		Credential: value,
+	}
+	return nil
+}
+
 func (t *Translator) processExtensionRefHTTPFilter(extFilter *gwapiv1.LocalObjectReference, filterContext *HTTPFiltersContext, resources *resource.Resources, xdsIR resource.XdsIRMap) status.Error {
 	// Make sure the config actually exists.
 	if extFilter == nil {
@@ -1094,34 +1144,9 @@ func (t *Translator) processExtensionRefHTTPFilter(extFilter *gwapiv1.LocalObjec
 				}
 
 				if hrf.Spec.CredentialInjection != nil {
-					secret, err := t.validateSecretRef(
-						true,
-						crossNamespaceFrom{
-							group:     egv1a1.GroupName,
-							kind:      resource.KindHTTPRouteFilter,
-							namespace: filterNs,
-						},
-						hrf.Spec.CredentialInjection.Credential.ValueRef, resources)
-					if err != nil {
+					if err := t.processCredentialInjection(hrf, filterContext, resources, xdsIR); err != nil {
 						return t.processInvalidHTTPFilter(string(extFilter.Kind), filterContext, err)
 					}
-
-					secretBytes, ok := secret.Data[egv1a1.InjectedCredentialKey]
-					if !ok || len(secretBytes) == 0 {
-						err := fmt.Errorf(
-							"credential key %s not found in secret %s/%s",
-							egv1a1.InjectedCredentialKey, secret.Namespace,
-							secret.Name)
-						return t.processInvalidHTTPFilter(string(extFilter.Kind), filterContext, err)
-					}
-
-					injection := &ir.CredentialInjection{
-						Name:       irConfigName(hrf),
-						Header:     hrf.Spec.CredentialInjection.Header,
-						Overwrite:  hrf.Spec.CredentialInjection.Overwrite,
-						Credential: secretBytes,
-					}
-					filterContext.CredentialInjection = injection
 				}
 
 				if hrf.Spec.RequestMirror != nil && hrf.Spec.RequestMirror.Hostname != nil {

@@ -120,7 +120,7 @@ func (r *gatewayAPIReconciler) processRouteFilterSecretRef(
 	ctx context.Context, filter *egv1a1.HTTPRouteFilter,
 	resourceMap *resourceMappings, resourceTree *resource.Resources,
 ) {
-	if filter.Spec.CredentialInjection != nil {
+	if filter.Spec.CredentialInjection != nil && filter.Spec.CredentialInjection.Credential.ValueRef != nil {
 		name := string(filter.Spec.CredentialInjection.Credential.ValueRef.Name)
 		secret := new(corev1.Secret)
 		err := r.client.Get(ctx, types.NamespacedName{Namespace: filter.Namespace, Name: name}, secret)

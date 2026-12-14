@@ -561,7 +561,7 @@ func (r *ResourceRender) Deployment() (*appsv1.Deployment, error) {
 				Spec: corev1.PodSpec{
 					AutomountServiceAccountToken:  new(false),
 					Containers:                    containers,
-					InitContainers:                deploymentConfig.InitContainers,
+					InitContainers:                r.expectedInitContainers(deploymentConfig.InitContainers),
 					ServiceAccountName:            infracommon.ServiceAccountName(r.infra.Config, r.Name()),
 					TerminationGracePeriodSeconds: expectedTerminationGracePeriodSeconds(proxyConfig.Spec.Shutdown),
 					DNSPolicy:                     corev1.DNSClusterFirst,
@@ -786,7 +786,7 @@ func (r *ResourceRender) getPodSpec(
 	return corev1.PodSpec{
 		AutomountServiceAccountToken:  new(false),
 		Containers:                    containers,
-		InitContainers:                initContainers,
+		InitContainers:                r.expectedInitContainers(initContainers),
 		ServiceAccountName:            infracommon.ServiceAccountName(r.infra.Config, r.Name()),
 		TerminationGracePeriodSeconds: expectedTerminationGracePeriodSeconds(proxyConfig.Spec.Shutdown),
 		DNSPolicy:                     corev1.DNSClusterFirst,

@@ -395,6 +395,10 @@ func (t *Translator) Translate(ctx context.Context, xdsIR *ir.Xds) (*types.Resou
 		errs = errors.Join(errs, err)
 	}
 
+	if err := addExchangeSecret(tCtx, xdsIR.TokenExchangeBindings); err != nil {
+		errs = errors.Join(errs, err)
+	}
+
 	// Validate all the xds resources in the table before returning
 	// This is necessary to catch any misconfigurations that might have been missed during translation
 	//

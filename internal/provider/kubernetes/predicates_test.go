@@ -719,6 +719,17 @@ func TestValidateSecretForReconcile(t *testing.T) {
 			expect: true,
 		},
 		{
+			name: "rotation of a token exchange credential referenced only by an EnvoyProxy",
+			configs: []client.Object{&egv1a1.EnvoyProxy{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "gateway", Name: "eg"},
+				Spec: egv1a1.EnvoyProxySpec{TokenExchangeClients: []egv1a1.TokenExchangeClient{{
+					ClientAuthentication: egv1a1.TokenExchangeClientAuthentication{Method: "client_secret_post", SecretRef: &egv1a1.TokenExchangeSecretReference{Name: "oauth"}},
+				}}},
+			}},
+			secret: test.GetSecret(types.NamespacedName{Namespace: "gateway", Name: "oauth"}),
+			expect: true,
+		},
+		{
 			name: "envoy proxy references a secret",
 			configs: []client.Object{
 				test.GetGatewayClass("test-secret-ref", egv1a1.GatewayControllerName, &test.GroupKindNamespacedName{
@@ -993,7 +1004,7 @@ func TestValidateSecretForReconcile(t *testing.T) {
 					Spec: egv1a1.HTTPRouteFilterSpec{
 						CredentialInjection: &egv1a1.HTTPCredentialInjectionFilter{
 							Credential: egv1a1.InjectedCredential{
-								ValueRef: gwapiv1.SecretObjectReference{
+								ValueRef: &gwapiv1.SecretObjectReference{
 									Name: "secret",
 								},
 							},
@@ -1016,7 +1027,7 @@ func TestValidateSecretForReconcile(t *testing.T) {
 					Spec: egv1a1.HTTPRouteFilterSpec{
 						CredentialInjection: &egv1a1.HTTPCredentialInjectionFilter{
 							Credential: egv1a1.InjectedCredential{
-								ValueRef: gwapiv1.SecretObjectReference{
+								ValueRef: &gwapiv1.SecretObjectReference{
 									Name: "secret",
 								},
 							},

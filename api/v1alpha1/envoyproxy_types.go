@@ -229,6 +229,14 @@ type EnvoyProxySpec struct {
 	// +optional
 	Lua *LuaValidationConfig `json:"lua,omitempty"`
 
+	// TokenExchangeClients registers OAuth clients for HTTPRouteFilter token exchange.
+	// Available on Kubernetes-managed proxies. Each client authorizes specific requests.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	// +listType=map
+	// +listMapKey=name
+	TokenExchangeClients []TokenExchangeClient `json:"tokenExchangeClients,omitempty"`
+
 	// DynamicModules defines the set of dynamic modules that are allowed to be
 	// used by EnvoyExtensionPolicy resources and dynamic module load balancer
 	// policies. Each entry registers a module by a logical name and specifies

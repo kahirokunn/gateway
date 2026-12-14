@@ -232,6 +232,22 @@ _Appears in:_
 | `grpc` | _[GRPCSuccessCriteria](#grpcsuccesscriteria)_ |  false  |  | GRPC defines success criteria for gRPC requests. |
 
 
+#### AllowedTokenExchangeRequest
+
+
+
+AllowedTokenExchangeRequest permits a namespace to request a subset of the scopes for one audience.
+
+_Appears in:_
+- [TokenExchangeClient](#tokenexchangeclient)
+
+| Field | Type | Required | Default | Description |
+| ---   | ---  | ---      | ---     | ---         |
+| `namespace` | _[Namespace](#namespace)_ |  true  |  | Namespace owns the HTTPRouteFilter. |
+| `audience` | _string_ |  true  |  | Audience is the exact backend service identifier. |
+| `scopes` | _[TokenExchangeScope](#tokenexchangescope) array_ |  true  |  | Scopes is the set of permitted scope tokens. |
+
+
 #### AppProtocolType
 
 _Underlying type:_ _string_
@@ -2545,6 +2561,7 @@ _Appears in:_
 | `preserveRouteOrder` | _boolean_ |  false  |  | PreserveRouteOrder determines if the order of matching for HTTPRoutes is determined by Gateway-API<br />specification (https://gateway-api.sigs.k8s.io/reference/api-spec/main/spec/#httprouterule)<br />or preserves the order defined by users in the HTTPRoute's HTTPRouteRule list.<br />Default: False |
 | `luaValidation` | _[LuaValidation](#luavalidation)_ |  false  |  | LuaValidation determines strictness of the Lua script validation for Lua EnvoyExtensionPolicies<br />Default: Strict<br />Deprecated: Use Lua.ValidationType instead. This field will be removed in a future release. |
 | `lua` | _[LuaValidationConfig](#luavalidationconfig)_ |  false  |  | Lua configures how Lua scripts from EnvoyExtensionPolicy resources are<br />validated in the gateway controller. It selects the validation mode and, for the Strict<br />mode, defines the filesystem paths and environment variables the scripts are permitted to<br />access during validation. |
+| `tokenExchangeClients` | _[TokenExchangeClient](#tokenexchangeclient) array_ |  false  |  | TokenExchangeClients registers OAuth clients for HTTPRouteFilter token exchange.<br />Available on Kubernetes-managed proxies. Each client authorizes specific requests. |
 | `dynamicModules` | _[DynamicModuleEntry](#dynamicmoduleentry) array_ |  false  |  | DynamicModules defines the set of dynamic modules that are allowed to be<br />used by EnvoyExtensionPolicy resources and dynamic module load balancer<br />policies. Each entry registers a module by a logical name and specifies<br />the shared library that Envoy will load.<br />The EnvoyProxy owner is responsible for ensuring the module .so files are available<br />on the proxy container's filesystem (e.g., via init containers, custom images,<br />or shared volumes). |
 | `wasmModules` | _[WasmModuleEntry](#wasmmoduleentry) array_ |  false  |  | WasmModules defines the set of Wasm modules that are allowed to be used by<br />EnvoyExtensionPolicy resources. Each entry registers a module by a logical<br />name and a source (currently Local path).<br />When EnvoyExtensionPolicy.wasm[].code is omitted, wasm[].name is looked up<br />in this list.<br />The EnvoyProxy owner is responsible for ensuring Local modules are available<br />on the proxy container's filesystem (e.g., via init containers, custom images,<br />or shared volumes). EnvoyExtensionPolicy never carries a raw filesystem path. |
 | `geoIP` | _[EnvoyProxyGeoIP](#envoyproxygeoip)_ |  false  |  | GeoIP defines shared GeoIP provider configuration for this EnvoyProxy fleet. |
@@ -4013,7 +4030,8 @@ _Appears in:_
 
 | Field | Type | Required | Default | Description |
 | ---   | ---  | ---      | ---     | ---         |
-| `valueRef` | _[SecretObjectReference](https://gateway-api.sigs.k8s.io/reference/api-spec/1.5/spec/#secretobjectreference)_ |  true  |  | ValueRef is a reference to the secret containing the credentials to be injected.<br />This is an Opaque secret. The credential should be stored in the key<br />"credential", and the value should be the credential to be injected.<br />For example, for basic authentication, the value should be "Basic <base64 encoded username:password>".<br />for bearer token, the value should be "Bearer <token>". |
+| `valueRef` | _[SecretObjectReference](https://gateway-api.sigs.k8s.io/reference/api-spec/1.5/spec/#secretobjectreference)_ |  false  |  | ValueRef is a reference to the secret containing the credentials to be injected.<br />This is an Opaque secret. The credential should be stored in the key<br />"credential", and the value should be the credential to be injected.<br />For example, for basic authentication, the value should be "Basic <base64 encoded username:password>".<br />for bearer token, the value should be "Bearer <token>". |
+| `tokenExchange` | _[TokenExchange](#tokenexchange)_ |  false  |  | TokenExchange replaces the incoming Authorization bearer token with a backend access token. |
 
 
 #### InvalidMessageAction
@@ -7231,6 +7249,98 @@ _Appears in:_
 | ---   | ---  | ---      | ---     | ---         |
 | `tcp` | _[TCPTimeout](#tcptimeout)_ |  false  |  | Timeout settings for TCP. |
 | `http` | _[HTTPTimeout](#httptimeout)_ |  false  |  | Timeout settings for HTTP. |
+
+
+#### TokenExchange
+
+
+
+TokenExchange requests a backend access token on behalf of the bearer of the incoming access token (RFC 8693).
+
+_Appears in:_
+- [InjectedCredential](#injectedcredential)
+
+| Field | Type | Required | Default | Description |
+| ---   | ---  | ---      | ---     | ---         |
+| `clientRef` | _[TokenExchangeClientReference](#tokenexchangeclientreference)_ |  true  |  | ClientRef names a tokenExchangeClients entry on the Gateway's effective EnvoyProxy. |
+| `audience` | _string_ |  true  |  | Audience identifies the target service, for example inventory-service. |
+| `scopes` | _[TokenExchangeScope](#tokenexchangescope) array_ |  true  |  | Scopes lists the permissions requested for this service, for example inventory:read. |
+
+
+#### TokenExchangeClient
+
+
+
+TokenExchangeClient registers a client for the Gateway's token exchange sidecar.
+
+_Appears in:_
+- [EnvoyProxySpec](#envoyproxyspec)
+
+| Field | Type | Required | Default | Description |
+| ---   | ---  | ---      | ---     | ---         |
+| `name` | _[SectionName](#sectionname)_ |  true  |  | Name is referenced by HTTPRouteFilter within this proxy. |
+| `tokenEndpoint` | _string_ |  true  |  | TokenEndpoint is the HTTPS URL where the Gateway exchanges the subject token. |
+| `issuer` | _string_ |  false  |  | Issuer is the authorization server's issuer URL, the sole audience for client assertions. |
+| `clientID` | _string_ |  false  |  | ClientID is the OAuth client that requests the exchange. |
+| `clientAuthentication` | _[TokenExchangeClientAuthentication](#tokenexchangeclientauthentication)_ |  true  |  | ClientAuthentication authenticates the Gateway to the authorization server. |
+| `allowedRequests` | _[AllowedTokenExchangeRequest](#allowedtokenexchangerequest) array_ |  true  |  | AllowedRequests authorizes a filter only if one entry covers its namespace, audience and all requested scopes. |
+
+
+#### TokenExchangeClientAuthentication
+
+
+
+TokenExchangeClientAuthentication selects exactly one client authentication method.
+
+_Appears in:_
+- [TokenExchangeClient](#tokenexchangeclient)
+
+| Field | Type | Required | Default | Description |
+| ---   | ---  | ---      | ---     | ---         |
+| `method` | _string_ |  true  |  | Method selects how the Gateway authenticates. Unauthenticated exchange requires an explicit none. |
+| `secretRef` | _[TokenExchangeSecretReference](#tokenexchangesecretreference)_ |  false  |  | SecretRef names a Secret in the registering EnvoyProxy's namespace.<br />Use client-secret for Basic or POST, private-key (PEM) and optional key-id for<br />private_key_jwt, or tls.crt and tls.key for mutual TLS. |
+| `spiffeID` | _string_ |  false  |  | SPIFFEID selects the Gateway identity from the local Workload API. |
+| `assertionType` | _string_ |  false  |  | AssertionType selects the client_assertion_type suffix for a JWT-SVID. |
+
+
+#### TokenExchangeClientReference
+
+
+
+TokenExchangeClientReference selects a Gateway-managed OAuth client.
+
+_Appears in:_
+- [TokenExchange](#tokenexchange)
+
+| Field | Type | Required | Default | Description |
+| ---   | ---  | ---      | ---     | ---         |
+| `name` | _[SectionName](#sectionname)_ |  true  |  | Name identifies the client registration. |
+
+
+#### TokenExchangeScope
+
+_Underlying type:_ _string_
+
+TokenExchangeScope is one case-sensitive OAuth scope token (RFC 6749 section 3.3).
+
+_Appears in:_
+- [AllowedTokenExchangeRequest](#allowedtokenexchangerequest)
+- [TokenExchange](#tokenexchange)
+
+
+
+#### TokenExchangeSecretReference
+
+
+
+TokenExchangeSecretReference references a local Secret.
+
+_Appears in:_
+- [TokenExchangeClientAuthentication](#tokenexchangeclientauthentication)
+
+| Field | Type | Required | Default | Description |
+| ---   | ---  | ---      | ---     | ---         |
+| `name` | _[ObjectName](#objectname)_ |  true  |  | Name of the credential Secret. |
 
 
 #### TraceSinkType

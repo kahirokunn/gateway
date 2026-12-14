@@ -338,6 +338,10 @@ func (t *Translator) processHTTPRouteRules(httpRoute *HTTPRouteContext, parentRe
 
 			// backendDest.ds will never be nil here because processDestination returns an empty DestinationSetting for invalid backendRefs.
 			backendDest, unstructuredRef, err := t.processBackendRef(destName, i, backendRefCtx, parentRef, httpRoute, resources, gatewayCtx, btpRoutingType, xdsIR, mergeUnsafeForRule)
+			if conflict := httpFiltersContext.exchangeConflict(backendDest.ds.Filters); conflict != nil {
+				err = status.NewRouteStatusError(conflict, status.RouteReasonInvalidBackendFilters)
+				backendDest = routeBackendRefDestination{ds: &ir.DestinationSetting{Name: backendDest.ds.Name, Weight: backendDest.ds.Weight}}
+			}
 			// A backend without endpoints returns an error too, but it is still used.
 			if httpFiltersContext.GRPCJSONTranscoder != nil {
 				if grpcErr := useGRPCUpstream(backendDest.ds); grpcErr != nil {
@@ -1362,6 +1366,7 @@ func applyHTTPFiltersContextToIRRoute(httpFiltersContext *HTTPFiltersContext, ir
 	if httpFiltersContext.URLRewrite != nil {
 		irRoute.URLRewrite = httpFiltersContext.URLRewrite
 	}
+	irRoute.TokenExchangeID = httpFiltersContext.TokenExchangeID
 	if httpFiltersContext.CredentialInjection != nil {
 		irRoute.CredentialInjection = httpFiltersContext.CredentialInjection
 	}
@@ -1579,6 +1584,10 @@ func (t *Translator) processGRPCRouteRules(grpcRoute *GRPCRouteContext, parentRe
 			}
 			// backendDest.ds will never be nil here because processDestination returns an empty DestinationSetting for invalid backendRefs.
 			backendDest, _, err := t.processBackendRef(destName, i, backendRefCtx, parentRef, grpcRoute, resources, gatewayCtx, btpRoutingType, xdsIR, mergeIncompatible)
+			if conflict := httpFiltersContext.exchangeConflict(backendDest.ds.Filters); conflict != nil {
+				err = status.NewRouteStatusError(conflict, status.RouteReasonInvalidBackendFilters)
+				backendDest = routeBackendRefDestination{ds: &ir.DestinationSetting{Name: backendDest.ds.Name, Weight: backendDest.ds.Weight}}
+			}
 			if err != nil {
 				// Gateway API conformance: When backendRef Service exists but has no endpoints,
 				// the ResolvedRefs condition should NOT be set to False.
@@ -3526,6 +3535,9 @@ func buildDestinationFilters(httpFiltersContext *HTTPFiltersContext) *ir.Destina
 	}
 	if httpFiltersContext.CredentialInjection != nil {
 		filters().CredentialInjection = httpFiltersContext.CredentialInjection
+	}
+	if httpFiltersContext.TokenExchangeID != "" {
+		filters().TokenExchangeID = httpFiltersContext.TokenExchangeID
 	}
 	if httpFiltersContext.URLRewrite != nil {
 		filters().URLRewrite = httpFiltersContext.URLRewrite

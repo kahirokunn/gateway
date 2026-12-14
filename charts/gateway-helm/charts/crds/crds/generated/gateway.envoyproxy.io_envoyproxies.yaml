@@ -19760,6 +19760,141 @@ spec:
                         specified
                       rule: '!(has(self.samplingRate) && has(self.samplingFraction))'
                 type: object
+              tokenExchangeClients:
+                description: |-
+                  TokenExchangeClients registers OAuth clients for HTTPRouteFilter token exchange.
+                  Available on Kubernetes-managed proxies. Each client authorizes specific requests.
+                items:
+                  description: TokenExchangeClient registers a client for the Gateway's
+                    token exchange sidecar.
+                  properties:
+                    allowedRequests:
+                      description: AllowedRequests authorizes a filter only if one
+                        entry covers its namespace, audience and all requested scopes.
+                      items:
+                        description: AllowedTokenExchangeRequest permits a namespace
+                          to request a subset of the scopes for one audience.
+                        properties:
+                          audience:
+                            description: Audience is the exact backend service identifier.
+                            minLength: 1
+                            type: string
+                          namespace:
+                            description: Namespace owns the HTTPRouteFilter.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                          scopes:
+                            description: Scopes is the set of permitted scope tokens.
+                            items:
+                              description: TokenExchangeScope is one case-sensitive
+                                OAuth scope token (RFC 6749 section 3.3).
+                              pattern: ^[!#-\[\]-~]+$
+                              type: string
+                            minItems: 1
+                            type: array
+                            x-kubernetes-list-type: set
+                        required:
+                        - audience
+                        - namespace
+                        - scopes
+                        type: object
+                      minItems: 1
+                      type: array
+                    clientAuthentication:
+                      description: ClientAuthentication authenticates the Gateway
+                        to the authorization server.
+                      properties:
+                        assertionType:
+                          description: AssertionType selects the client_assertion_type
+                            suffix for a JWT-SVID.
+                          enum:
+                          - jwt-bearer
+                          - jwt-spiffe
+                          type: string
+                        method:
+                          description: Method selects how the Gateway authenticates.
+                            Unauthenticated exchange requires an explicit none.
+                          enum:
+                          - client_secret_basic
+                          - client_secret_post
+                          - private_key_jwt
+                          - tls_client_auth
+                          - self_signed_tls_client_auth
+                          - kubernetes_service_account
+                          - spiffe_jwt_svid
+                          - none
+                          type: string
+                        secretRef:
+                          description: |-
+                            SecretRef names a Secret in the registering EnvoyProxy's namespace.
+                            Use client-secret for Basic or POST, private-key (PEM) and optional key-id for
+                            private_key_jwt, or tls.crt and tls.key for mutual TLS.
+                          properties:
+                            name:
+                              description: Name of the credential Secret.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        spiffeID:
+                          description: SPIFFEID selects the Gateway identity from
+                            the local Workload API.
+                          pattern: ^spiffe://.+$
+                          type: string
+                      required:
+                      - method
+                      type: object
+                      x-kubernetes-validations:
+                      - message: secretRef is required only for a client secret, signing
+                          key, or TLS certificate
+                        rule: has(self.secretRef) == (self.method in ['client_secret_basic','client_secret_post','private_key_jwt','tls_client_auth','self_signed_tls_client_auth'])
+                      - message: spiffeID and assertionType are required only for
+                          spiffe_jwt_svid
+                        rule: has(self.spiffeID) == (self.method == 'spiffe_jwt_svid')
+                          && has(self.assertionType) == (self.method == 'spiffe_jwt_svid')
+                    clientID:
+                      description: ClientID is the OAuth client that requests the
+                        exchange.
+                      minLength: 1
+                      type: string
+                    issuer:
+                      description: Issuer is the authorization server's issuer URL,
+                        the sole audience for client assertions.
+                      pattern: ^https://[^/?#@]+(/[^?#]*)?$
+                      type: string
+                    name:
+                      description: Name is referenced by HTTPRouteFilter within this
+                        proxy.
+                      maxLength: 253
+                      minLength: 1
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                      type: string
+                    tokenEndpoint:
+                      description: TokenEndpoint is the HTTPS URL where the Gateway
+                        exchanges the subject token.
+                      pattern: ^https://[^/?#@]+(/[^#]*)?$
+                      type: string
+                  required:
+                  - allowedRequests
+                  - clientAuthentication
+                  - name
+                  - tokenEndpoint
+                  type: object
+                  x-kubernetes-validations:
+                  - message: issuer is required for JWT client authentication
+                    rule: '!(self.clientAuthentication.method in [''private_key_jwt'',''kubernetes_service_account'',''spiffe_jwt_svid''])
+                      || has(self.issuer)'
+                  - message: clientID is required for authenticated clients
+                    rule: self.clientAuthentication.method == 'none' || has(self.clientID)
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               wasmModules:
                 description: |-
                   WasmModules defines the set of Wasm modules that are allowed to be used by

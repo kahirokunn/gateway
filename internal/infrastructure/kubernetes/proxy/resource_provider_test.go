@@ -212,6 +212,53 @@ func newTestInfraWithAnnotationsAndLabels(annotations, labels map[string]string)
 	return i
 }
 
+func TestDeploymentExchangeIdentityIsolation(t *testing.T) {
+	cfg, err := config.New(os.Stdout, os.Stderr)
+	require.NoError(t, err)
+	infra := newTestInfra()
+	infra.Proxy.Config = &egv1a1.EnvoyProxy{}
+	for _, issuer := range []string{"https://issuer.example.org", "https://issuer.example.org", "https://second.example.org"} {
+		infra.Proxy.Config.Spec.TokenExchangeClients = append(infra.Proxy.Config.Spec.TokenExchangeClients, egv1a1.TokenExchangeClient{Issuer: issuer, ClientAuthentication: egv1a1.TokenExchangeClientAuthentication{Method: "kubernetes_service_account"}})
+	}
+	infra.Proxy.Config.Spec.TokenExchangeClients = append(infra.Proxy.Config.Spec.TokenExchangeClients, egv1a1.TokenExchangeClient{ClientAuthentication: egv1a1.TokenExchangeClientAuthentication{Method: "spiffe_jwt_svid"}})
+	r, err := NewResourceRender(t.Context(), newFakeKubernetesInfraProvider(cfg), infra)
+	require.NoError(t, err)
+	dp, err := r.Deployment()
+	require.NoError(t, err)
+	pod := dp.Spec.Template.Spec
+	require.Len(t, pod.InitContainers, 1)
+	sidecar := pod.InitContainers[0]
+	require.Equal(t, "token-exchange", sidecar.Name)
+	require.Equal(t, "Always", string(*sidecar.RestartPolicy))
+	for i := range pod.Containers {
+		for j := range pod.Containers[i].VolumeMounts {
+			m := pod.Containers[i].VolumeMounts[j]
+			require.NotEqual(t, "token-exchange-identity", m.Name)
+			require.NotEqual(t, "token-exchange-spiffe", m.Name)
+			if m.Name == exchangeSocketVolume {
+				require.True(t, m.ReadOnly)
+			}
+		}
+	}
+	var audiences []string
+	for i := range pod.Volumes {
+		v := &pod.Volumes[i]
+		if v.Name == "token-exchange-identity" {
+			for j := range v.Projected.Sources {
+				sa := v.Projected.Sources[j].ServiceAccountToken
+				audiences = append(audiences, sa.Audience)
+				require.NotEqual(t, "sa-token", sa.Path)
+			}
+		}
+	}
+	require.ElementsMatch(t, []string{"https://issuer.example.org", "https://second.example.org"}, audiences)
+	mounted := make([]string, 0, len(sidecar.VolumeMounts))
+	for i := range sidecar.VolumeMounts {
+		mounted = append(mounted, sidecar.VolumeMounts[i].Name)
+	}
+	require.ElementsMatch(t, []string{"certs", exchangeSocketVolume, "token-exchange-identity", "token-exchange-spiffe"}, mounted)
+}
+
 func TestDeployment(t *testing.T) {
 	cfg, err := config.New(os.Stdout, os.Stderr)
 	require.NoError(t, err)

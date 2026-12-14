@@ -33,12 +33,44 @@ func TestEnvoyProxyProvider(t *testing.T) {
 		Spec: egv1a1.EnvoyProxySpec{},
 	}
 
+	exchange := func(e *egv1a1.EnvoyProxy) {
+		const testEndpoint = "https://as.example.org/token"
+		e.Spec.TokenExchangeClients = []egv1a1.TokenExchangeClient{{
+			Name: "exchange", ClientID: "gateway", Issuer: "https://as.example.org", TokenEndpoint: testEndpoint,
+			ClientAuthentication: egv1a1.TokenExchangeClientAuthentication{Method: "kubernetes_service_account"},
+			AllowedRequests:      []egv1a1.AllowedTokenExchangeRequest{{Namespace: "order", Audience: "inventory", Scopes: []egv1a1.TokenExchangeScope{"read"}}},
+		}}
+	}
 	cases := []struct {
 		desc         string
 		mutate       func(envoy *egv1a1.EnvoyProxy)
 		mutateStatus func(envoy *egv1a1.EnvoyProxy)
 		wantErrors   []string
 	}{
+		{
+			desc: "Kubernetes client authentication", mutate: exchange,
+		},
+		{
+			desc: "authentication cannot be omitted", mutate: func(e *egv1a1.EnvoyProxy) {
+				exchange(e)
+				e.Spec.TokenExchangeClients[0].ClientAuthentication.Method = ""
+			}, wantErrors: []string{"Unsupported value"},
+		},
+		{
+			desc: "missing issuer for a projected token", mutate: func(e *egv1a1.EnvoyProxy) { exchange(e); e.Spec.TokenExchangeClients[0].Issuer = "" }, wantErrors: []string{"issuer is required"},
+		},
+		{
+			desc: "SPIFFE must select a workload and assertion type", mutate: func(e *egv1a1.EnvoyProxy) {
+				exchange(e)
+				e.Spec.TokenExchangeClients[0].ClientAuthentication.Method = "spiffe_jwt_svid"
+			}, wantErrors: []string{"spiffeID and assertionType are required"},
+		},
+		{
+			desc: "client credentials require a secret", mutate: func(e *egv1a1.EnvoyProxy) {
+				exchange(e)
+				e.Spec.TokenExchangeClients[0].ClientAuthentication.Method = "client_secret_post"
+			}, wantErrors: []string{"secretRef is required"},
+		},
 		{
 			desc:       "nil provider",
 			mutate:     func(_ *egv1a1.EnvoyProxy) {},
