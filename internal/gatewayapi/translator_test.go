@@ -1327,6 +1327,7 @@ func (m *mockWasmCache) Cleanup() {}
 // This allows us to use cmp.Diff to compare the types with field-level cmpopts.
 func xdsWithoutEqual(a *ir.Xds) any {
 	ret := struct {
+		TokenExchangeBindings   map[string]ir.PrivateBytes
 		ReadyListener           *ir.ReadyListener
 		AccessLog               *ir.AccessLog
 		Tracing                 *ir.Tracing
@@ -1346,6 +1347,7 @@ func xdsWithoutEqual(a *ir.Xds) any {
 		CACertificates          []*ir.CACertificateEntry
 		ClientCertificates      []*ir.TLSCertificate
 	}{
+		TokenExchangeBindings:   a.TokenExchangeBindings,
 		ReadyListener:           a.ReadyListener,
 		AccessLog:               a.AccessLog,
 		Tracing:                 a.Tracing,

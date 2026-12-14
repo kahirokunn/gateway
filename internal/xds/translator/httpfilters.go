@@ -274,6 +274,19 @@ func sortHTTPFilters(filters []*hcmv3.HttpFilter, filterOrder []egv1a1.FilterPos
 		}
 	}
 
+	// Authentication and authorization must see the original caller, even
+	// when the administrator customizes filter order.
+	for element := l.Front(); element != nil; element = element.Next() {
+		if element.Value.(*hcmv3.HttpFilter).Name == tokenExchangeFilterName {
+			if isFilterType(l.Back().Value.(*hcmv3.HttpFilter), egv1a1.EnvoyFilterRouter) {
+				l.MoveBefore(element, l.Back())
+			} else {
+				l.MoveToBack(element)
+			}
+			break
+		}
+	}
+
 	// Collect the sorted filters.
 	i := 0
 	for element := l.Front(); element != nil; element = element.Next() {

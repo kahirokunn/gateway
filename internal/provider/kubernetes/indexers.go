@@ -321,6 +321,12 @@ func backendEnvoyProxyTelemetryIndexFunc(rawObj client.Object) []string {
 func secretEnvoyProxyIndexFunc(rawObj client.Object) []string {
 	ep := rawObj.(*egv1a1.EnvoyProxy)
 	var secretReferences []string
+	for i := range ep.Spec.TokenExchangeClients {
+		client := &ep.Spec.TokenExchangeClients[i]
+		if ref := client.ClientAuthentication.SecretRef; ref != nil {
+			secretReferences = append(secretReferences, types.NamespacedName{Namespace: ep.Namespace, Name: string(ref.Name)}.String())
+		}
+	}
 	if ep.Spec.BackendTLS != nil {
 		if ep.Spec.BackendTLS.ClientCertificateRef != nil {
 			if *ep.Spec.BackendTLS.ClientCertificateRef.Kind == resource.KindSecret {
@@ -1278,7 +1284,7 @@ func configMapRouteFilterIndexFunc(rawObj client.Object) []string {
 func secretRouteFilterIndexFunc(rawObj client.Object) []string {
 	filter := rawObj.(*egv1a1.HTTPRouteFilter)
 	var secretReferences []string
-	if filter.Spec.CredentialInjection != nil {
+	if filter.Spec.CredentialInjection != nil && filter.Spec.CredentialInjection.Credential.ValueRef != nil {
 		secretReferences = append(secretReferences,
 			types.NamespacedName{
 				Namespace: filter.Namespace,

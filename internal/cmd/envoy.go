@@ -22,6 +22,7 @@ func GetEnvoyCommand() *cobra.Command {
 
 	cmd.AddCommand(getShutdownCommand())
 	cmd.AddCommand(getShutdownManagerCommand())
+	cmd.AddCommand(getTokenExchangeCommand())
 
 	return cmd
 }

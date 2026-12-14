@@ -169,6 +169,9 @@ type CustomTagMapEntry struct {
 // used by the xDS Translator to convert it into xDS resources.
 // +k8s:deepcopy-gen=true
 type Xds struct {
+	// TokenExchangeBindings contains private sidecar settings keyed by the exchange ID on a route or backend.
+	TokenExchangeBindings map[string]PrivateBytes `json:"tokenExchangeBindings,omitempty"`
+
 	// ReadyListener is the listener that is ready to accept traffic.
 	ReadyListener *ReadyListener `json:"readyListener,omitempty" yaml:"readyListener,omitempty"`
 	// AccessLog configuration for the gateway.
@@ -1274,6 +1277,8 @@ type HTTPRoute struct {
 	Destination *RouteDestination `json:"destination,omitempty" yaml:"destination,omitempty"`
 	// Rewrite to be changed for this route.
 	URLRewrite *URLRewrite `json:"urlRewrite,omitempty" yaml:"urlRewrite,omitempty"`
+	// TokenExchangeID selects a private binding for the token exchange sidecar.
+	TokenExchangeID string `json:"tokenExchangeID,omitempty" yaml:"tokenExchangeID,omitempty"`
 	// Credentials to be injected into the request.
 	CredentialInjection *CredentialInjection `json:"credentialInjection,omitempty" yaml:"credentialInjection,omitempty"`
 	// GRPCJSONTranscoder defines the gRPC-JSON transcoding configuration for this route.
@@ -4721,6 +4726,8 @@ type DestinationFilters struct {
 	AddResponseHeaders []AddHeader `json:"addResponseHeaders,omitempty" yaml:"addResponseHeaders,omitempty"`
 	// RemoveResponseHeaders defines a list of headers to be removed from response.
 	RemoveResponseHeaders []string `json:"removeResponseHeaders,omitempty" yaml:"removeResponseHeaders,omitempty"`
+	// TokenExchangeID selects a private binding for the token exchange sidecar.
+	TokenExchangeID string `json:"tokenExchangeID,omitempty" yaml:"tokenExchangeID,omitempty"`
 	// CredentialInjection defines the credential injection configuration.
 	CredentialInjection *CredentialInjection `json:"credentialInjection,omitempty" yaml:"credentialInjection,omitempty"`
 	// URLRewrite defines the URL rewrite configuration for the backend.

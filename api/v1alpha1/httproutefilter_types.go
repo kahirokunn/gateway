@@ -293,6 +293,7 @@ type RequestMirrorHostnameModifier struct {
 // This is useful when the backend service requires credentials in the request, and the original
 // request does not contain them. The filter can inject credentials into the request before forwarding
 // it to the backend service.
+// +kubebuilder:validation:XValidation:rule="!has(self.credential.tokenExchange) || (has(self.overwrite) && self.overwrite && (!has(self.header) || self.header.lowerAscii() == 'authorization'))",message="tokenExchange requires overwrite=true and the Authorization header"
 type HTTPCredentialInjectionFilter struct {
 	// Header is the name of the header where the credentials are injected.
 	// If not specified, the credentials are injected into the Authorization header.
@@ -309,15 +310,19 @@ type HTTPCredentialInjectionFilter struct {
 }
 
 // InjectedCredential defines the credential to be injected.
+// +kubebuilder:validation:XValidation:rule="has(self.valueRef) != has(self.tokenExchange)",message="exactly one of valueRef or tokenExchange is required"
 type InjectedCredential struct {
 	// ValueRef is a reference to the secret containing the credentials to be injected.
 	// This is an Opaque secret. The credential should be stored in the key
 	// "credential", and the value should be the credential to be injected.
 	// For example, for basic authentication, the value should be "Basic <base64 encoded username:password>".
 	// for bearer token, the value should be "Bearer <token>".
-	ValueRef gwapiv1.SecretObjectReference `json:"valueRef"`
+	// +optional
+	ValueRef *gwapiv1.SecretObjectReference `json:"valueRef,omitempty"`
 
-	// EG may support more credential types in the future, for example, OAuth2 access token retrieved by Client Credentials Grant flow.
+	// TokenExchange replaces the incoming Authorization bearer token with a backend access token.
+	// +optional
+	TokenExchange *TokenExchange `json:"tokenExchange,omitempty"`
 }
 
 // HTTPRouteMatchFilter defines additional matching criteria for the HTTPRoute rule.

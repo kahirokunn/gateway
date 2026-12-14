@@ -22,6 +22,7 @@ import (
 	"github.com/envoyproxy/gateway/internal/infrastructure/common"
 	"github.com/envoyproxy/gateway/internal/infrastructure/kubernetes/resource"
 	"github.com/envoyproxy/gateway/internal/ir"
+	"github.com/envoyproxy/gateway/internal/tokenexchange"
 	"github.com/envoyproxy/gateway/internal/utils"
 	"github.com/envoyproxy/gateway/internal/xds/bootstrap"
 )
@@ -268,6 +269,9 @@ func expectedProxyContainers(infra *ir.ProxyInfra,
 		},
 	}
 
+	if infra.Config != nil && len(infra.Config.Spec.TokenExchangeClients) > 0 {
+		containers[0].VolumeMounts = append(containers[0].VolumeMounts, corev1.VolumeMount{Name: exchangeSocketVolume, MountPath: tokenexchange.SocketDirectory, ReadOnly: true})
+	}
 	return containers, nil
 }
 
@@ -427,6 +431,9 @@ func (r *ResourceRender) expectedVolumes(pod *egv1a1.KubernetesPodSpec) []corev1
 		},
 	})
 
+	if r.infra != nil && r.infra.Config != nil && len(r.infra.Config.Spec.TokenExchangeClients) > 0 {
+		volumes = append(volumes, exchangeVolumes(r.infra.Config.Spec.TokenExchangeClients)...)
+	}
 	return resource.ExpectedVolumes(pod, volumes)
 }
 
