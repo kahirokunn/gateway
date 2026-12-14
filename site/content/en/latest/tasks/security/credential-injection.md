@@ -19,6 +19,186 @@ at the rule level; referencing it at the BackendRef level is not supported.
 
 {{< boilerplate prerequisites >}}
 
+## Exchange a caller's access token for a backend token
+
+An order application signs Alice in through Keycloak and sends her access token in
+`Authorization: Bearer …`. For browser traffic, the Gateway's OIDC filter can perform
+the login and set the same header with `SecurityPolicy.spec.oidc.forwardAccessToken: true`.
+
+For a read request, the Gateway sends Alice's access token as the [RFC 8693][exchange]
+`subject_token` to the Keycloak token endpoint. The Gateway authenticates itself
+separately as `order-exchanger` using a token for the **Gateway Pod's ServiceAccount**.
+Keycloak returns a new access token for `inventory-service`. Envoy replaces the
+Authorization header and the inventory service checks the new token for
+`inventory:read`. A reservation needs `inventory:reserve` instead.
+
+### Gateway administrator
+
+The administrator registers the OAuth client on the [EnvoyProxy][] used by the
+Gateway or GatewayClass. Restrict write access to these resources, including
+Gateway-level overrides. Anyone who controls the registration can choose where
+the Gateway sends subject tokens and its own credentials.
+
+```yaml
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: order-proxy
+  namespace: envoy-gateway-system
+spec:
+  tokenExchangeClients:
+    - name: order-exchanger
+      tokenEndpoint: https://sso.example.org/realms/orders/protocol/openid-connect/token
+      issuer: https://sso.example.org/realms/orders
+      clientID: order-exchanger
+      clientAuthentication:
+        method: kubernetes_service_account
+      allowedRequests:
+        - namespace: order
+          audience: inventory-service
+          scopes: [inventory:read, inventory:reserve]
+```
+
+A single `allowedRequests` entry must cover the filter's namespace, the exact
+audience and every requested scope. Separate entries for read and reserve prevent a
+filter from combining both permissions. The authorization server still decides
+whether the caller and Gateway client may request that access. Restrict who can
+configure routes and backends in each allowed namespace.
+
+### Route owner
+
+Each [HTTPRouteFilter][] selects a registration by name. Token exchange requires
+`overwrite: true` and uses only the Authorization header. A static `valueRef` and
+`tokenExchange` are mutually exclusive.
+
+```yaml
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: inventory-read
+  namespace: order
+spec:
+  credentialInjection:
+    overwrite: true
+    credential:
+      tokenExchange:
+        clientRef:
+          name: order-exchanger
+        audience: inventory-service
+        scopes: [inventory:read]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: inventory-reserve
+  namespace: order
+spec:
+  credentialInjection:
+    overwrite: true
+    credential:
+      tokenExchange:
+        clientRef:
+          name: order-exchanger
+        audience: inventory-service
+        scopes: [inventory:reserve]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: inventory
+  namespace: order
+spec:
+  parentRefs:
+    - name: order-gateway
+  rules:
+    - matches:
+        - method: GET
+          path: { type: PathPrefix, value: /inventory }
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: inventory-read
+      backendRefs:
+        - name: inventory
+          port: 8080
+    - matches:
+        - method: POST
+          path: { type: Exact, value: /inventory/reservations }
+      backendRefs:
+        - name: inventory
+          port: 8080
+          filters:
+            - type: ExtensionRef
+              extensionRef:
+                group: gateway.envoyproxy.io
+                kind: HTTPRouteFilter
+                name: inventory-reserve
+```
+
+Envoy exchanges once per matching request. With weighted backends, the selected
+backend's filter takes precedence. A backend without a token exchange filter
+inherits the rule's exchange, if present. A failed exchange never falls back to
+another registration or the original bearer token. Avoid conflicting Authorization
+header changes and request mirroring on these routes.
+
+### Client authentication and rotation
+
+The Gateway requires an explicit `clientAuthentication.method`. Secret references
+use `clientAuthentication.secretRef.name` in the namespace of the EnvoyProxy that
+registered the client.
+
+| Method | What authenticates the Gateway |
+| --- | --- |
+| `client_secret_basic` | The Secret's `client-secret` and client ID sent with HTTP Basic authentication. |
+| `client_secret_post` | The same credentials in the form body. |
+| `private_key_jwt` | A fresh signed assertion using the Secret's PEM `private-key` and optional `key-id`. RSA keys of at least 2048 bits use RS256 and P-256 keys use ES256. |
+| `tls_client_auth` | The Secret's `tls.crt` and `tls.key`. The server checks the client certificate chain and registered identity. |
+| `self_signed_tls_client_auth` | A self-signed certificate and key in the same fields. The server must recognize the registered certificate. |
+| `kubernetes_service_account` | A projected token for the Gateway Pod. The server must trust the cluster's issuer and map the Gateway ServiceAccount subject to the client. |
+| `spiffe_jwt_svid` | A JWT-SVID fetched from the SPIFFE Workload API for the registered Gateway SPIFFE ID. |
+| `none` | No client authentication. Only usable when the authorization server explicitly allows unauthenticated exchange. |
+
+The three JWT methods use the authorization server's `issuer` as the sole client
+assertion audience. The backend `audience` belongs to the requested access token.
+For SPIFFE, the [SPIFFE CSI driver][spire] supplies the local Workload API socket.
+An example `clientAuthentication` for a Gateway running as `order-gateway` follows.
+
+```yaml
+clientAuthentication:
+  method: spiffe_jwt_svid
+  spiffeID: spiffe://example.org/ns/envoy-gateway-system/sa/order-gateway
+  assertionType: jwt-spiffe
+```
+
+Choose `jwt-spiffe` or `jwt-bearer` to match the provider's expected assertion type.
+For [Keycloak][keycloak], the SPIFFE provider uses `jwt-spiffe`. The provider's
+maximum assertion lifetime must accommodate the JWT-SVIDs minted by SPIRE.
+The server must validate the asserted identity, signature, expiry and audience.
+
+On Kubernetes, a registered client adds a native `token-exchange` sidecar to the
+managed Gateway Pod. It uses the same Envoy Gateway image as the shutdown manager.
+Envoy calls it over a Pod-local Unix socket using gRPC external authorization after
+authentication and authorization. Only the sidecar mounts the exchange-specific
+ServiceAccount projection and SPIFFE socket. It rereads the kubelet-managed token
+or requests a JWT-SVID for each exchange. The control plane watches long-lived
+Secrets and distributes replacements over SDS. The issuer or credential manager
+owns renewal of client secrets, keys and certificates.
+
+The HTTPS endpoint must be trusted by the sidecar's system trust store. Redirects
+are disabled. Each request has a ten-second exchange deadline. Responses must
+contain a bearer access token and the RFC 8693 access-token `issued_token_type`.
+If the server returns `scope`, it may only include requested scopes. Missing or
+ambiguous bearer credentials, rejected requests, unavailable credentials and invalid
+token responses stop the request before it reaches the backend.
+
+[exchange]: https://www.rfc-editor.org/rfc/rfc8693.html
+[EnvoyProxy]: ../../../api/extension_types#envoyproxy
+[spire]: ../backend-mtls-spire/
+[keycloak]: https://www.keycloak.org/docs/latest/server_admin/index.html#_client_authentication
+
+
 ## Configuration
 
 To inject credentials into requests, you need to create a [HTTPRouteFilter][HTTPRouteFilter] resource that defines the
